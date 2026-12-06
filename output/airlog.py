@@ -19,6 +19,15 @@ def latest_air_id(db, room):
     return db.execute('SELECT COALESCE(MAX(air_id), 0) FROM air_actions WHERE room = ?', (room,)).fetchone()[0]
 
 
+def latest_coordinate(db, room):
+    """Next room-wide ordering coordinate shared by air actions and retopic boundaries."""
+    latest = latest_air_id(db, room)
+    boundary = db.execute(
+        'SELECT COALESCE(MAX(boundary), 0) FROM topic_changes WHERE room = ?', (room,)
+    ).fetchone()[0]
+    return max(latest, boundary)
+
+
 def _source_parts(source):
     return (source.kind, source.source_id) if source is not None else (None, None)
 
@@ -32,7 +41,7 @@ def _read_source(kind, source_id):
 
 
 def append_air_action(db, room, kind, request_id, before, after, turn_id, interruption_id=None):
-    air_id = latest_air_id(db, room) + 1
+    air_id = latest_coordinate(db, room) + 1
     db.execute('''
         INSERT INTO air_actions(room, air_id, kind, request_id, before_kind, before_id,
                                 after_kind, after_id, turn_id, interruption_id)

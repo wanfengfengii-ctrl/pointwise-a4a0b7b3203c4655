@@ -11,6 +11,7 @@ from chair.yielding import yield_interruption
 from output.airlog import list_air_actions
 from output.routing import get_source
 from output.store import initialize_air_schema, open_air_store
+from output.topic import current_topic, list_topic_changes
 from record.reading import read_record
 from record.repository import initialize_record_schema
 from record.sealing import seal_room
@@ -19,6 +20,8 @@ from session.store import BusinessError, encode, identifier, initialize_room_sch
 from turn.closing import end_turn
 from turn.opening import start_turn
 from turn.receipts import initialize_turn_receipts
+from turn.retopic import retopic
+from turn.retopic_receipts import initialize_retopic_schema
 from turn.state import initialize_turn_schema, list_turns
 
 
@@ -40,6 +43,7 @@ class LiveService:
             initialize_room_schema(db)
             initialize_turn_schema(db)
             initialize_turn_receipts(db)
+            initialize_retopic_schema(db)
             initialize_chair_schema(db)
             initialize_record_schema(db)
         with self.air() as db:
@@ -79,15 +83,22 @@ def _read_turns(service, room):
 
 def _read_air(service, room):
     with service.control() as db:
-        get_room(db, room)
+        registration = get_room(db, room)
+        agenda = registration.agenda.title
     with service.air() as db:
         db.execute('BEGIN')
         source = get_source(db, room)
         actions = list_air_actions(db, room)
-    return {
+        changes = list_topic_changes(db, room)
+        topic, topic_origin = current_topic(db, room, source, agenda) if changes else (None, None)
+    result = {
         'room': room, 'source': asdict(source) if source is not None else None,
         'actions': [asdict(action) for action in actions],
     }
+    if changes:
+        result['topic'] = topic
+        result['topic_origin'] = topic_origin
+    return result
 
 
 ROUTES = {
@@ -96,6 +107,7 @@ ROUTES = {
     '/end_turn': (end_turn, ('room', 'request_id', 'turn_id')),
     '/interrupt': (interrupt, ('room', 'request_id', 'turn_id')),
     '/yield': (yield_interruption, ('room', 'request_id', 'interruption_id')),
+    '/retopic': (retopic, ('room', 'request_id', 'turn_id', 'topic')),
     '/status': (status, ('room', 'request_id')),
     '/seal_room': (seal_room, ('room', 'request_id')),
     '/read_record': (read_record, ('room', 'record_id')),
@@ -115,7 +127,7 @@ def dispatch_request(service, path, payload):
     if not isinstance(payload, dict) or set(payload) != set(fields):
         raise BusinessError('invalid_fields', 400)
     for field in fields:
-        if field not in ('agenda', 'seats'):
+        if field not in ('agenda', 'seats', 'topic'):
             identifier(payload[field], field, LIMITS.get(field, 96))
     result = operation(service, **payload)
     return (202 if result.get('status') == 'pending' else 200), result

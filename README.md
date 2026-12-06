@@ -28,6 +28,7 @@ python3 -B -m session.http --control-db control.sqlite3 --air-db air.sqlite3 --p
 | `/end_turn` | `room`, `request_id`, `turn_id` | `status=ended`, `turn_id`, `air_id` |
 | `/interrupt` | `room`, `request_id`, `turn_id` | `status=interrupted`, `interruption_id`, `turn_id`, `air_id` |
 | `/yield` | `room`, `request_id`, `interruption_id` | `status=restored` 或 `not_restored`，附原任次、插话号和 `air_id` |
+| `/retopic` | `room`, `request_id`, `turn_id`, `topic` | `status=applied`、四个请求字段和正整数 `boundary`；待核为 `status=pending` |
 | `/status` | `room`, `request_id` | 主持原单结果，或 `status=pending` |
 | `/seal_room` | `room`, `request_id` | `status=sealed`, `record_id`, `agenda`, `room`, `segments` |
 | `/read_record` | `room`, `record_id` | 已保存的原闭场件 |
@@ -35,7 +36,9 @@ python3 -B -m session.http --control-db control.sqlite3 --air-db air.sqlite3 --p
 | `/turns` | `room` | 该房间的正式发言任次和状态 |
 | `/air` | `room` | 诊断用的当前声源和已提交实播流水 |
 
-`agenda` 为最长 200 字符的非空议题名称。`seats` 包含 1 至 64 个 `{"seat_id":"a","name":"甲"}` 形式的对象，席号不可重复。开场号全局独立。其余请求号按房间划分，发言开麦和结束共用一类，主持插话和返麦共用一类，闭场独立。原单同参复领，异参返回 `request_conflict`。已受理的未结单可以同号同参续办。同一插话只接纳一个返麦号。第二次主持插话须在居民再次实际发言时才能成立。
+`agenda` 为最长 200 字符的非空议题名称。`seats` 包含 1 至 64 个 `{"seat_id":"a","name":"甲"}` 形式的对象，席号不可重复。开场号全局独立。其余请求号按房间划分，发言开麦和结束共用一类，主持插话和返麦共用一类，闭场独立，改题号在本房间内独立使用。原单同参复领，异参返回 `request_conflict`。已受理的未结单可以同号同参续办。同一插话只接纳一个返麦号。第二次主持插话须在居民再次实际发言时才能成立。
+
+`/retopic` 只能对本房间已开麦且未正式结束的原任次发起：未知房间或任次返回 404，改参或对已结束任次的新改题返回 409，证据未齐时返回 202，可同号同参续办或在重开、闭场后复领。改题分界 `boundary` 与实播 `air_id` 共用同一房间坐标，按实际生效先后递增且无须连续。任次在播时改题立即分段而声音连续；静音或主持在播时的改题不产生新段，只影响该任次后续实讲，主持段始终保留切入时的议题。房间有过实办改题后，`/air` 增加当前声源对应的 `topic` 和 `topic_origin`（静音均为 `null`），`actions` 仍只记录真实换声；未改题房间沿用原响应形状。闭场件在每个可听段上增加同名字段，各段保留原开声执 `origin` 与有效议题出处，静音不成段，改题未核清时闭场按待结处理。详见 `RETOPIC.md`。
 
 成功返回 200。待核返回 202，响应包含 `room` 和 `request_id`。未经确认的响应不带实播号。错误响应包含 `error`，输入无效返回 400，未知房间、任次、插话、主持单或闭场件返回 404。未登记、音路占用、请求冲突、关房或未结清返回 409。闭场未结清后，可用原闭场请求号再办。没有声源变化的结束或未返麦结果中，`air_id` 为 `null`。
 

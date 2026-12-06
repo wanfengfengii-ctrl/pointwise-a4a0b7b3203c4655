@@ -32,6 +32,11 @@ def initialize_air_schema(db):
         CREATE TABLE IF NOT EXISTS retired_turns (
             room TEXT NOT NULL, turn_id TEXT NOT NULL, PRIMARY KEY(room, turn_id)
         );
+        CREATE TABLE IF NOT EXISTS topic_changes (
+            room TEXT NOT NULL, request_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+            topic TEXT NOT NULL, boundary INTEGER NOT NULL,
+            PRIMARY KEY(room, request_id), UNIQUE(room, boundary)
+        );
     ''')
 
 
